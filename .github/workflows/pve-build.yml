@@ -1,0 +1,59 @@
+name: PVE Native Builds
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pve-native-build
+  cancel-in-progress: false
+jobs:
+  windows:
+    if: github.repository == 'sczh-inc/tinyremote' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Windows, X64, pve]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build and test standalone host
+        shell: powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -Command ". '{0}'"
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.CMake.Project -property installationPath
+          if (!$vs) { throw 'Visual Studio CMake component not found' }
+          $env:Path = (Join-Path $vs 'Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin') + ';' + $env:Path
+          cmake --version
+          python --version
+          ./windows/build.ps1 -HostOnly -UnitTests
+          python windows/tests/test_standalone_host.py build/tailremoted-windows-amd64.exe web
+          if ($LASTEXITCODE -ne 0) { throw 'Standalone HTTP/CLI test failed' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: tailremoted-windows-amd64
+          path: |
+            build/tailremoted-windows-amd64.exe
+            build/LICENSE
+            build/THIRD_PARTY_LICENSES.md
+          if-no-files-found: error
+  linux:
+    if: github.repository == 'sczh-inc/tinyremote' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, X64, pve]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build Linux host
+        run: |
+          make
+          cmake --build .build/linux --parallel
+          ctest --test-dir .build/linux --output-on-failure
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: tailremoted-linux-amd64
+          path: |
+            build/tailremoted-linux-amd64
+            build/LICENSE
+            build/THIRD_PARTY_LICENSES.md
+          if-no-files-found: error
